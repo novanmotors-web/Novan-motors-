@@ -1,0 +1,1617 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapAdmin() {
+      return isEmailVerified() && request.auth.token.email.lower() == 'novanmotors@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUserInCompany(companyId) {
+      return isEmailVerified() && isValidId(companyId) && (
+        isBootstrapAdmin() ||
+        (hasUserDoc() && getUserDoc().status == 'active' && getUserDoc().companyId == companyId)
+      );
+    }
+
+    function isActiveUserInCompanyAfter(companyId) {
+      return isActiveUserInCompany(companyId) || (
+        isEmailVerified() && isValidId(companyId) &&
+        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == companyId
+      );
+    }
+
+    function isCompanyAdmin(companyId) {
+      return isEmailVerified() && isValidId(companyId) && (
+        isBootstrapAdmin() ||
+        (hasUserDoc() && getUserDoc().status == 'active' && getUserDoc().companyId == companyId && getUserDoc().isAdmin == true)
+      );
+    }
+
+    function isAnySuperAdmin() {
+      return isEmailVerified() && (
+        isBootstrapAdmin() ||
+        (hasUserDoc() &&
+          getUserDoc().status == 'active' &&
+          getUserDoc().isAdmin == true &&
+          (!('isLocked' in getUserDoc()) || getUserDoc().isLocked == false) &&
+          (!('isDeleted' in getUserDoc()) || getUserDoc().isDeleted == false) &&
+          (
+            ('isSuperAdmin' in getUserDoc() && getUserDoc().isSuperAdmin == true) ||
+            ('role-super-admin' in getUserDoc().roleIds)
+          ))
+      );
+    }
+
+    function isSuperAdmin(companyId) {
+      return isEmailVerified() && (
+        isBootstrapAdmin() ||
+        (isValidId(companyId) && isAnySuperAdmin() && getUserDoc().companyId == companyId)
+      );
+    }
+
+    function isTargetBootstrapAdmin(data) {
+      return 'email' in data && data.email is string && data.email.lower() == 'novanmotors@gmail.com';
+    }
+
+    function isTargetSuperAdmin(data) {
+      return isTargetBootstrapAdmin(data) ||
+        ('isSuperAdmin' in data && data.isSuperAdmin == true) ||
+        ('roleIds' in data && data.roleIds is list && 'role-super-admin' in data.roleIds);
+    }
+
+    function hasModulePerm(companyId, modKey, actionKey) {
+      return isCompanyAdmin(companyId) || (
+        isActiveUserInCompany(companyId) &&
+        getUserDoc().modulePermissions is map &&
+        modKey in getUserDoc().modulePermissions &&
+        getUserDoc().modulePermissions[modKey] is map &&
+        actionKey in getUserDoc().modulePermissions[modKey] &&
+        getUserDoc().modulePermissions[modKey][actionKey] == true
+      );
+    }
+
+    function hasModulePermOrFallback(companyId, modKey, fallbackKey, actionKey) {
+      return isCompanyAdmin(companyId) || (
+        isActiveUserInCompany(companyId) &&
+        getUserDoc().modulePermissions is map && (
+          (modKey in getUserDoc().modulePermissions &&
+            getUserDoc().modulePermissions[modKey] is map &&
+            actionKey in getUserDoc().modulePermissions[modKey] &&
+            getUserDoc().modulePermissions[modKey][actionKey] == true) ||
+          (!(modKey in getUserDoc().modulePermissions) &&
+            fallbackKey in getUserDoc().modulePermissions &&
+            getUserDoc().modulePermissions[fallbackKey] is map &&
+            actionKey in getUserDoc().modulePermissions[fallbackKey] &&
+            getUserDoc().modulePermissions[fallbackKey][actionKey] == true)
+        )
+      );
+    }
+
+    function hasWarehouseAccess(companyId, warehouseId) {
+      return isCompanyAdmin(companyId) || (
+        isActiveUserInCompany(companyId) &&
+        warehouseId in getUserDoc().warehouseIds
+      );
+    }
+
+    function hasBranchAccess(companyId, branchId) {
+      return isCompanyAdmin(companyId) || (
+        isActiveUserInCompany(companyId) &&
+        branchId in getUserDoc().branchIds
+      );
+    }
+
+    function isBoundedStringArray(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
+    }
+
+    function isValidModulePermissionsMap(perms) {
+      return perms is map &&
+        perms.keys().size() <= 50 &&
+        perms.keys().hasOnly([
+          'dashboard', 'company', 'branches', 'warehouses', 'users', 'roles', 'products',
+          'customers', 'dealers', 'suppliers', 'employees', 'purchase', 'grn',
+          'inventory', 'transfers', 'manufacturing', 'bom', 'qc', 'sales',
+          'invoices', 'accounts', 'dispatch', 'gate_pass', 'smart_card',
+          'service', 'warranty', 'spare_parts', 'imports', 'transport',
+          'expenses', 'reports', 'audit_logs', 'settings',
+          'vl_models', 'colours', 'batteries', 'chargers',
+          'dealer_ledger', 'customer_ledger', 'vendor_ledger',
+          'payment_requests', 'expense_categories', 'telecalling'
+        ]);
+    }
+
+    function hasCompanyRecordCreateFields(docId, data) {
+      return isValidId(docId) &&
+        data.keys().hasAll(['id', 'companyId', 'createdAt', 'createdBy']) &&
+        data.id == docId &&
+        isValidId(data.companyId) &&
+        data.createdAt == request.time &&
+        data.createdBy == request.auth.uid;
+    }
+
+    function hasCompanyRecordUpdateFields(docId, data) {
+      return isValidId(docId) &&
+        data.id == existing().id &&
+        data.companyId == existing().companyId &&
+        data.createdAt == existing().createdAt &&
+        data.createdBy == existing().createdBy;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 1 Core Entity Validation Helpers
+    // -------------------------------------------------------------------------
+    function isValidCompany(data) {
+      return data.keys().hasAll(['id', 'name', 'country', 'currency', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'legalName', 'businessType', 'country', 'currency',
+          'logoUrl', 'logoWidth', 'logoHeight', 'address', 'city', 'state',
+          'stateCode', 'pincode', 'gstin', 'pan', 'phone', 'email', 'website',
+          'bankName', 'bankAccountNumber', 'bankIfsc', 'bankBranch',
+          'invoiceTerms', 'invoicePrefix', 'allowNegativeStock', 'defaultLanguage',
+          'invoiceTemplate', 'invoiceAccentColor', 'invoiceHeaderBg',
+          'invoiceShowBank', 'invoiceShowStamp', 'invoiceShowSerials',
+          'invoiceFooterNote', 'invoicePaperSize',
+          'defaultOverheadPercent', 'defaultLaborCostPerUnit', 'defaultTransportCostPerUnit',
+          'defaultWarrantyReservePercent', 'defaultDealerMarginPercent',
+          'defaultTargetProfitPercent', 'maxAutoDiscountPercent',
+          'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.country is string && data.country.size() >= 1 && data.country.size() <= 60 &&
+        data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10 &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp && data.updatedAt is timestamp &&
+        data.createdBy is string && data.updatedBy is string;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['id', 'companyId', 'code', 'name', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'code', 'name', 'address', 'city', 'state',
+          'pincode', 'contactPhone', 'contactEmail', 'managerName', 'isHeadOffice',
+          'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidId(data.id) && isValidId(data.companyId) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidWarehouse(data) {
+      return data.keys().hasAll(['id', 'companyId', 'branchId', 'code', 'name', 'capacity', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'branchId', 'code', 'name', 'warehouseType', 'address',
+          'managerName', 'managerPhone', 'capacity', 'capacityUnit',
+          'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidId(data.id) && isValidId(data.companyId) && isValidId(data.branchId) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.capacity is number && data.capacity >= 0 &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidRole(data) {
+      return data.keys().hasAll(['id', 'companyId', 'code', 'name', 'isSystem', 'isAdminRole', 'permissions', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'code', 'name', 'description', 'isSystem',
+          'isAdminRole', 'permissions', 'status', 'createdAt', 'updatedAt',
+          'createdBy', 'updatedBy'
+        ]) &&
+        isValidId(data.id) && isValidId(data.companyId) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 60 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.isSystem is bool && data.isAdminRole is bool &&
+        isValidModulePermissionsMap(data.permissions) &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'id', 'uid', 'companyId', 'displayName', 'email', 'isAdmin',
+        'roleIds', 'branchIds', 'warehouseIds', 'modulePermissions',
+        'preferredLanguage', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'companyId', 'inviteId', 'displayName', 'email', 'phone',
+          'designation', 'loginUserId', 'employeeId', 'department',
+          'isAdmin', 'isSuperAdmin', 'roleIds', 'branchIds', 'warehouseIds',
+          'modulePermissions', 'preferredLanguage', 'status',
+          'isLocked', 'lockedReason', 'lockedAt', 'passwordResetRequestedAt',
+          'isDeleted', 'deletedAt', 'lastLoginAt',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidId(data.id) && isValidId(data.uid) && isValidId(data.companyId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.isAdmin is bool &&
+        isBoundedStringArray(data.roleIds, 10) &&
+        isBoundedStringArray(data.branchIds, 20) &&
+        isBoundedStringArray(data.warehouseIds, 30) &&
+        isValidModulePermissionsMap(data.modulePermissions) &&
+        data.preferredLanguage in ['en', 'bn'] &&
+        data.status in ['active', 'disabled'] &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidUserInvite(data) {
+      return data.keys().hasAll([
+        'id', 'companyId', 'email', 'displayName', 'isAdmin',
+        'roleIds', 'branchIds', 'warehouseIds', 'modulePermissions',
+        'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'email', 'displayName', 'phone', 'designation',
+          'isAdmin', 'roleIds', 'branchIds', 'warehouseIds', 'modulePermissions',
+          'status', 'acceptedByUid', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidId(data.id) && isValidId(data.companyId) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.isAdmin is bool &&
+        isBoundedStringArray(data.roleIds, 10) &&
+        isBoundedStringArray(data.branchIds, 20) &&
+        isBoundedStringArray(data.warehouseIds, 30) &&
+        isValidModulePermissionsMap(data.modulePermissions) &&
+        data.status in ['pending', 'accepted', 'revoked'] &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+        'id', 'companyId', 'productCode', 'sku', 'name', 'category', 'unit',
+        'hsnCode', 'gstRate', 'purchasePrice', 'salesPrice', 'minimumStock',
+        'productType', 'serialNumberRequired', 'defaultWarehouseId', 'status',
+        'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'productCode', 'sku', 'name', 'category', 'brand',
+          'model', 'colour', 'unit', 'hsnCode', 'gstRate', 'purchasePrice',
+          'salesPrice', 'minimumStock', 'maximumStock', 'productType',
+          'serialNumberRequired', 'warrantyApplicable', 'warrantyMonths',
+          'barcode', 'defaultWarehouseId', 'description', 'status',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidId(data.id) && isValidId(data.companyId) &&
+        data.productCode is string && data.productCode.size() >= 1 && data.productCode.size() <= 60 &&
+        data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 60 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 100 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
+        data.hsnCode is string && data.hsnCode.size() >= 1 && data.hsnCode.size() <= 20 &&
+        data.gstRate is number && data.gstRate >= 0 && data.gstRate <= 28 &&
+        data.purchasePrice is number && data.purchasePrice >= 0 &&
+        data.salesPrice is number && data.salesPrice >= 0 &&
+        data.minimumStock is number && data.minimumStock >= 0 &&
+        data.productType in [
+          'Finished Vehicle', 'Spare Parts', 'Raw Materials', 'Battery',
+          'Charger', 'Motor', 'Controller', 'Chassis', 'Accessories', 'Consumables'
+        ] &&
+        data.serialNumberRequired is bool &&
+        data.defaultWarehouseId is string && data.defaultWarehouseId.size() <= 128 &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+        'id', 'companyId', 'userId', 'userEmail', 'module', 'action',
+        'entityType', 'summary', 'status', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'branchId', 'warehouseId', 'userId', 'userEmail',
+          'userName', 'module', 'action', 'entityType', 'entityId', 'entityLabel',
+          'summary', 'changes', 'status', 'createdAt'
+        ]) &&
+        isValidId(data.id) && isValidId(data.companyId) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userEmail is string && data.userEmail.size() >= 1 && data.userEmail.size() <= 160 &&
+        data.module is string && data.module.size() >= 1 && data.module.size() <= 60 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 60 &&
+        data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 60 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        data.status in ['success', 'denied', 'failed'] &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 1 Collection Match Blocks
+    // -------------------------------------------------------------------------
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, create, update, delete: if false;
+    }
+
+    match /companies/{companyId} {
+      allow get: if isEmailVerified() && isValidId(companyId) && (isAnySuperAdmin() || isActiveUserInCompany(companyId));
+      allow list: if isEmailVerified() && (isAnySuperAdmin() || isActiveUserInCompany(existing().id));
+
+      allow create: if isEmailVerified() &&
+        isValidId(companyId) && isValidCompany(incoming()) &&
+        incoming().id == companyId &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        isAnySuperAdmin();
+
+      allow update: if isEmailVerified() &&
+        isValidId(companyId) && isValidCompany(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        (isAnySuperAdmin() || hasModulePerm(companyId, 'company', 'edit')) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'legalName', 'businessType', 'country', 'currency',
+          'logoUrl', 'logoWidth', 'logoHeight', 'address', 'city', 'state',
+          'stateCode', 'pincode', 'gstin', 'pan', 'phone', 'email', 'website',
+          'bankName', 'bankAccountNumber', 'bankIfsc', 'bankBranch',
+          'invoiceTerms', 'invoicePrefix', 'allowNegativeStock', 'defaultLanguage',
+          'invoiceTemplate', 'invoiceAccentColor', 'invoiceHeaderBg',
+          'invoiceShowBank', 'invoiceShowStamp', 'invoiceShowSerials',
+          'invoiceFooterNote', 'invoicePaperSize',
+          'defaultOverheadPercent', 'defaultLaborCostPerUnit', 'defaultTransportCostPerUnit',
+          'defaultWarrantyReservePercent', 'defaultDealerMarginPercent',
+          'defaultTargetProfitPercent', 'maxAutoDiscountPercent',
+          'status', 'updatedAt', 'updatedBy'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /branches/{branchId} {
+      allow get: if isEmailVerified() && isValidId(branchId) && (
+        isCompanyAdmin(existing().companyId) ||
+        (hasModulePerm(existing().companyId, 'branches', 'view') && hasBranchAccess(existing().companyId, branchId))
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        (hasModulePerm(existing().companyId, 'branches', 'view') && existing().id in getUserDoc().branchIds)
+      );
+      allow create: if isEmailVerified() &&
+        isValidId(branchId) && isValidBranch(incoming()) &&
+        incoming().id == branchId &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/companies/$(incoming().companyId)) &&
+        hasModulePerm(incoming().companyId, 'branches', 'add');
+      allow update: if isEmailVerified() &&
+        isValidId(branchId) && isValidBranch(incoming()) &&
+        incoming().id == existing().id && incoming().companyId == existing().companyId &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        (
+          (hasModulePerm(existing().companyId, 'branches', 'edit') && hasBranchAccess(existing().companyId, branchId)) ||
+          isCompanyAdmin(existing().companyId)
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'address', 'city', 'state', 'pincode',
+          'contactPhone', 'contactEmail', 'managerName', 'isHeadOffice',
+          'status', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isEmailVerified() && isValidId(branchId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /warehouses/{warehouseId} {
+      allow get: if isEmailVerified() && isValidId(warehouseId) && (
+        isCompanyAdmin(existing().companyId) ||
+        (hasModulePerm(existing().companyId, 'warehouses', 'view') && hasWarehouseAccess(existing().companyId, warehouseId))
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        (hasModulePerm(existing().companyId, 'warehouses', 'view') && existing().id in getUserDoc().warehouseIds)
+      );
+      allow create: if isEmailVerified() &&
+        isValidId(warehouseId) && isValidWarehouse(incoming()) &&
+        incoming().id == warehouseId &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        get(/databases/$(database)/documents/branches/$(incoming().branchId)).data.companyId == incoming().companyId &&
+        hasModulePerm(incoming().companyId, 'warehouses', 'add');
+      allow update: if isEmailVerified() &&
+        isValidId(warehouseId) && isValidWarehouse(incoming()) &&
+        incoming().id == existing().id && incoming().companyId == existing().companyId &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        get(/databases/$(database)/documents/branches/$(incoming().branchId)).data.companyId == incoming().companyId &&
+        (
+          (hasModulePerm(existing().companyId, 'warehouses', 'edit') && hasWarehouseAccess(existing().companyId, warehouseId)) ||
+          isCompanyAdmin(existing().companyId)
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'branchId', 'code', 'name', 'warehouseType', 'address', 'managerName',
+          'managerPhone', 'capacity', 'capacityUnit', 'status',
+          'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isEmailVerified() && isValidId(warehouseId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /roles/{roleId} {
+      allow get: if isEmailVerified() && isValidId(roleId) && isActiveUserInCompany(existing().companyId);
+      allow list: if isEmailVerified() && isActiveUserInCompany(existing().companyId);
+      allow create: if isEmailVerified() &&
+        isValidId(roleId) && isValidRole(incoming()) &&
+        incoming().id == roleId &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/companies/$(incoming().companyId)) &&
+        hasModulePerm(incoming().companyId, 'roles', 'add');
+      allow update: if isEmailVerified() &&
+        isValidId(roleId) && isValidRole(incoming()) &&
+        incoming().id == existing().id && incoming().companyId == existing().companyId &&
+        incoming().isSystem == existing().isSystem &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        hasModulePerm(existing().companyId, 'roles', 'edit') &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'description', 'isAdminRole', 'permissions',
+          'status', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isEmailVerified() && isValidId(roleId) && isSuperAdmin(existing().companyId) && existing().isSystem == false;
+    }
+
+    match /users/{userId} {
+      allow get: if isEmailVerified() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isCompanyAdmin(existing().companyId)
+      );
+      allow list: if isEmailVerified() && (
+        existing().uid == request.auth.uid ||
+        isCompanyAdmin(existing().companyId)
+      );
+      allow create: if isEmailVerified() &&
+        isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().id == userId && incoming().uid == userId &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        (
+          (userId == request.auth.uid &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            (
+              isBootstrapAdmin() ||
+              (
+                'inviteId' in incoming() && isValidId(incoming().inviteId) &&
+                exists(/databases/$(database)/documents/user_invites/$(incoming().inviteId)) &&
+                get(/databases/$(database)/documents/user_invites/$(incoming().inviteId)).data.status == 'pending' &&
+                get(/databases/$(database)/documents/user_invites/$(incoming().inviteId)).data.email.lower() == request.auth.token.email.lower() &&
+                incoming().companyId == get(/databases/$(database)/documents/user_invites/$(incoming().inviteId)).data.companyId &&
+                incoming().isAdmin == get(/databases/$(database)/documents/user_invites/$(incoming().inviteId)).data.isAdmin &&
+                incoming().roleIds == get(/databases/$(database)/documents/user_invites/$(incoming().inviteId)).data.roleIds &&
+                incoming().branchIds == get(/databases/$(database)/documents/user_invites/$(incoming().inviteId)).data.branchIds &&
+                incoming().warehouseIds == get(/databases/$(database)/documents/user_invites/$(incoming().inviteId)).data.warehouseIds &&
+                incoming().modulePermissions == get(/databases/$(database)/documents/user_invites/$(incoming().inviteId)).data.modulePermissions &&
+                incoming().status == 'active'
+              )
+            )) ||
+          (isCompanyAdmin(incoming().companyId) &&
+            hasModulePerm(incoming().companyId, 'users', 'add') &&
+            exists(/databases/$(database)/documents/companies/$(incoming().companyId)))
+        );
+      allow update: if isEmailVerified() &&
+        isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().id == existing().id && incoming().uid == existing().uid &&
+        incoming().companyId == existing().companyId &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        (
+          (isSuperAdmin(existing().companyId) &&
+            (
+              !isTargetBootstrapAdmin(existing()) ||
+              (incoming().status == 'active' &&
+                incoming().isAdmin == true &&
+                (!('isLocked' in incoming()) || incoming().isLocked == false) &&
+                (!('isDeleted' in incoming()) || incoming().isDeleted == false))
+            )) ||
+          (hasModulePerm(existing().companyId, 'users', 'edit') &&
+            isCompanyAdmin(existing().companyId) &&
+            !isTargetSuperAdmin(existing()) &&
+            !('isSuperAdmin' in incoming() && incoming().isSuperAdmin == true) &&
+            !('role-super-admin' in incoming().roleIds) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'designation', 'loginUserId', 'employeeId', 'department',
+              'isAdmin', 'roleIds', 'branchIds', 'warehouseIds', 'modulePermissions',
+              'preferredLanguage', 'status', 'lastLoginAt', 'updatedAt', 'updatedBy'
+            ])) ||
+          (request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'preferredLanguage', 'lastLoginAt', 'updatedAt', 'updatedBy'
+            ]))
+        );
+      allow delete: if isEmailVerified() && isValidId(userId) &&
+        isSuperAdmin(existing().companyId) &&
+        !isTargetBootstrapAdmin(existing());
+    }
+
+    match /user_invites/{inviteId} {
+      allow get: if isEmailVerified() && isValidId(inviteId) && (
+        isCompanyAdmin(existing().companyId) ||
+        existing().email.lower() == request.auth.token.email.lower()
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        existing().email.lower() == request.auth.token.email.lower()
+      );
+      allow create: if isEmailVerified() &&
+        isValidId(inviteId) && isValidUserInvite(incoming()) &&
+        incoming().id == inviteId && incoming().status == 'pending' &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/companies/$(incoming().companyId)) &&
+        isCompanyAdmin(incoming().companyId) &&
+        hasModulePerm(incoming().companyId, 'users', 'add');
+      allow update: if isEmailVerified() &&
+        isValidId(inviteId) && isValidUserInvite(incoming()) &&
+        incoming().id == existing().id && incoming().companyId == existing().companyId &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        (
+          (isCompanyAdmin(existing().companyId) &&
+            hasModulePerm(existing().companyId, 'users', 'edit') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'designation', 'isAdmin', 'roleIds',
+              'branchIds', 'warehouseIds', 'modulePermissions', 'status',
+              'updatedAt', 'updatedBy'
+            ])) ||
+          (existing().status == 'pending' &&
+            existing().email.lower() == request.auth.token.email.lower() &&
+            incoming().status == 'accepted' &&
+            incoming().acceptedByUid == request.auth.uid &&
+            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'acceptedByUid', 'updatedAt', 'updatedBy'
+            ]))
+        );
+      allow delete: if isEmailVerified() && isValidId(inviteId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /products/{productId} {
+      allow get: if isEmailVerified() && isValidId(productId) && (
+        isCompanyAdmin(existing().companyId) ||
+        (hasModulePerm(existing().companyId, 'products', 'view') &&
+          (existing().defaultWarehouseId == '' || hasWarehouseAccess(existing().companyId, existing().defaultWarehouseId)))
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        (hasModulePerm(existing().companyId, 'products', 'view') &&
+          (existing().defaultWarehouseId == '' || existing().defaultWarehouseId in getUserDoc().warehouseIds))
+      );
+      allow create: if isEmailVerified() &&
+        isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().id == productId &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/companies/$(incoming().companyId)) &&
+        hasModulePerm(incoming().companyId, 'products', 'add') &&
+        (incoming().defaultWarehouseId == '' || (
+          isValidId(incoming().defaultWarehouseId) &&
+          exists(/databases/$(database)/documents/warehouses/$(incoming().defaultWarehouseId)) &&
+          get(/databases/$(database)/documents/warehouses/$(incoming().defaultWarehouseId)).data.companyId == incoming().companyId &&
+          hasWarehouseAccess(incoming().companyId, incoming().defaultWarehouseId)
+        ));
+      allow update: if isEmailVerified() &&
+        isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().id == existing().id && incoming().companyId == existing().companyId &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        hasModulePerm(existing().companyId, 'products', 'edit') &&
+        (incoming().defaultWarehouseId == '' || (
+          isValidId(incoming().defaultWarehouseId) &&
+          exists(/databases/$(database)/documents/warehouses/$(incoming().defaultWarehouseId)) &&
+          get(/databases/$(database)/documents/warehouses/$(incoming().defaultWarehouseId)).data.companyId == existing().companyId &&
+          hasWarehouseAccess(existing().companyId, incoming().defaultWarehouseId)
+        )) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'productCode', 'sku', 'name', 'category', 'brand', 'model', 'colour',
+          'unit', 'hsnCode', 'gstRate', 'purchasePrice', 'salesPrice',
+          'minimumStock', 'maximumStock', 'productType', 'serialNumberRequired',
+          'warrantyApplicable', 'warrantyMonths', 'barcode',
+          'defaultWarehouseId', 'description', 'status', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isEmailVerified() && isValidId(productId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isEmailVerified() && isValidId(logId) && (
+        isCompanyAdmin(existing().companyId) ||
+        (hasModulePerm(existing().companyId, 'audit_logs', 'view') && existing().userId == request.auth.uid)
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        (hasModulePerm(existing().companyId, 'audit_logs', 'view') && existing().userId == request.auth.uid)
+      );
+      allow create: if isEmailVerified() &&
+        isValidId(logId) && isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isActiveUserInCompanyAfter(incoming().companyId);
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 2+: Masters, Procurement, Inventory, Manufacturing, Sales, Finance, Dispatch & Service
+    // -------------------------------------------------------------------------
+    match /customers/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'customers', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'customers', 'view');
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) &&
+        (hasModulePerm(incoming().companyId, 'customers', 'add') ||
+          hasModulePermOrFallback(incoming().companyId, 'telecalling', 'sales', 'add'));
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) &&
+        (hasModulePerm(existing().companyId, 'customers', 'edit') ||
+          hasModulePerm(existing().companyId, 'invoices', 'post') ||
+          hasModulePerm(existing().companyId, 'customer_ledger', 'post') ||
+          hasModulePerm(existing().companyId, 'accounts', 'post'));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /dealers/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'dealers', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'dealers', 'view');
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'dealers', 'add');
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) &&
+        (hasModulePerm(existing().companyId, 'dealers', 'edit') ||
+          hasModulePerm(existing().companyId, 'invoices', 'post') ||
+          hasModulePerm(existing().companyId, 'dealer_ledger', 'post') ||
+          hasModulePerm(existing().companyId, 'accounts', 'post'));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /suppliers/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'suppliers', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'suppliers', 'view');
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'suppliers', 'add');
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) &&
+        (hasModulePerm(existing().companyId, 'suppliers', 'edit') ||
+          hasModulePerm(existing().companyId, 'purchase', 'approve') ||
+          hasModulePerm(existing().companyId, 'vendor_ledger', 'post') ||
+          hasModulePerm(existing().companyId, 'accounts', 'post'));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /employees/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'employees', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'employees', 'view');
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'employees', 'add');
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) && hasModulePerm(existing().companyId, 'employees', 'edit');
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /attendance_records/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'employees', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'employees', 'view');
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'employees', 'add');
+      allow update, delete: if false;
+    }
+
+    match /payroll_records/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'employees', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'employees', 'view');
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'employees', 'add');
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) && (hasModulePerm(existing().companyId, 'employees', 'edit') || isSuperAdmin(existing().companyId));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /transporters/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'transport', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'transport', 'view');
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'transport', 'add');
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) && hasModulePerm(existing().companyId, 'transport', 'edit');
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /catalog_config/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        (resource == null && (
+          isBootstrapAdmin() ||
+          (hasUserDoc() && getUserDoc().status == 'active' && docId == 'cfg-' + getUserDoc().companyId)
+        )) ||
+        (resource != null && isActiveUserInCompany(existing().companyId))
+      );
+      allow list: if isEmailVerified() && isActiveUserInCompany(existing().companyId);
+      allow create: if isEmailVerified() && isValidId(docId) && isCompanyAdmin(incoming().companyId) &&
+        incoming().id == docId && docId == 'cfg-' + incoming().companyId;
+      allow update: if isEmailVerified() && isValidId(docId) && isCompanyAdmin(existing().companyId) &&
+        incoming().id == existing().id && incoming().companyId == existing().companyId;
+      allow delete: if false;
+    }
+
+    match /purchase_orders/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasModulePerm(existing().companyId, 'purchase', 'view') && hasWarehouseAccess(existing().companyId, existing().warehouseId)));
+      allow list: if isEmailVerified() && (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'purchase', 'view'));
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'purchase', 'add') && hasWarehouseAccess(incoming().companyId, incoming().warehouseId)));
+      allow update: if isEmailVerified() && isValidId(docId) && (
+        isSuperAdmin(existing().companyId) ||
+        (hasCompanyRecordUpdateFields(docId, incoming()) &&
+          (
+            hasModulePerm(existing().companyId, 'purchase', 'edit') ||
+            hasModulePerm(existing().companyId, 'purchase', 'approve') ||
+            hasModulePerm(existing().companyId, 'grn', 'approve') ||
+            hasModulePerm(existing().companyId, 'grn', 'post')
+          ))
+      );
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /grns/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasModulePerm(existing().companyId, 'grn', 'view') && hasWarehouseAccess(existing().companyId, existing().warehouseId)));
+      allow list: if isEmailVerified() && (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'grn', 'view'));
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'grn', 'add') && hasWarehouseAccess(incoming().companyId, incoming().warehouseId)));
+      // Strictly enforce warehouse access & state transitions for normal users; Super Admin override logged via record_edit_history
+      allow update: if isEmailVerified() && isValidId(docId) && (
+        isSuperAdmin(existing().companyId) ||
+        (hasCompanyRecordUpdateFields(docId, incoming()) &&
+          incoming().branchId == existing().branchId &&
+          incoming().warehouseId == existing().warehouseId &&
+          incoming().grnNumber == existing().grnNumber &&
+          hasWarehouseAccess(existing().companyId, existing().warehouseId) &&
+          !(existing().status in ['Approved', 'POSTED', 'Rejected']) &&
+          (
+            (existing().status == 'Draft' &&
+              incoming().status in ['Draft', 'Submitted'] &&
+              hasModulePerm(existing().companyId, 'grn', 'edit')) ||
+            (existing().status in ['Draft', 'Submitted'] &&
+              incoming().status in ['Approved', 'POSTED'] &&
+              (hasModulePerm(existing().companyId, 'grn', 'approve') || hasModulePerm(existing().companyId, 'grn', 'post'))) ||
+            (existing().status in ['Draft', 'Submitted'] &&
+              incoming().status in ['Draft', 'Rejected'] &&
+              (hasModulePerm(existing().companyId, 'grn', 'reject') || hasModulePerm(existing().companyId, 'grn', 'approve')))
+          ))
+      );
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /stock_balances/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        (resource == null && (
+          isBootstrapAdmin() ||
+          (hasUserDoc() && getUserDoc().status == 'active' && hasModulePerm(getUserDoc().companyId, 'inventory', 'view'))
+        )) ||
+        (resource != null && hasModulePerm(existing().companyId, 'inventory', 'view') && hasWarehouseAccess(existing().companyId, existing().warehouseId))
+      );
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'inventory', 'view');
+      allow create: if isEmailVerified() && isValidId(docId) && isActiveUserInCompany(incoming().companyId) && incoming().availableQty >= 0;
+      allow update: if isEmailVerified() && isValidId(docId) && isActiveUserInCompany(existing().companyId) &&
+        incoming().companyId == existing().companyId &&
+        incoming().warehouseId == existing().warehouseId &&
+        incoming().productId == existing().productId &&
+        (incoming().availableQty >= 0 || get(/databases/$(database)/documents/companies/$(existing().companyId)).data.allowNegativeStock == true);
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    // Permanent Stock Ledger
+    match /stock_movements/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'inventory', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'inventory', 'view');
+      allow create: if isEmailVerified() && isValidId(docId) && isActiveUserInCompany(incoming().companyId) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /stock_transfers/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'transfers', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'transfers', 'view');
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'transfers', 'add')));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) &&
+        (hasModulePerm(existing().companyId, 'transfers', 'edit') || hasModulePerm(existing().companyId, 'transfers', 'approve'))));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /import_shipments/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'imports', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'imports', 'view');
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'imports', 'add')));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) && hasModulePerm(existing().companyId, 'imports', 'edit')));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /boms/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'bom', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'bom', 'view');
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'bom', 'add');
+      // Prevent silently overwriting Approved/Obsolete historical BOMs; only Approved -> Obsolete is allowed
+      allow update: if isEmailVerified() && isValidId(docId) && (
+        isSuperAdmin(existing().companyId) ||
+        (hasCompanyRecordUpdateFields(docId, incoming()) && (
+          (
+            (!('bomStatus' in existing()) || existing().bomStatus in ['Draft', 'Pending Approval']) &&
+            (
+              (incoming().bomStatus in ['Draft', 'Pending Approval'] && hasModulePerm(existing().companyId, 'bom', 'edit')) ||
+              (incoming().bomStatus in ['Approved', 'Draft', 'Obsolete'] && (
+                hasModulePerm(existing().companyId, 'bom', 'approve') ||
+                hasModulePerm(existing().companyId, 'bom', 'reject') ||
+                isCompanyAdmin(existing().companyId)
+              ))
+            )
+          ) ||
+          (
+            existing().bomStatus == 'Approved' &&
+            incoming().bomStatus == 'Obsolete' &&
+            incoming().components == existing().components &&
+            incoming().totalStandardCost == existing().totalStandardCost &&
+            (hasModulePerm(existing().companyId, 'bom', 'approve') || isCompanyAdmin(existing().companyId))
+          )
+        ))
+      );
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /production_orders/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'manufacturing', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'manufacturing', 'view');
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'manufacturing', 'add')));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) &&
+        (hasModulePerm(existing().companyId, 'manufacturing', 'edit') || hasModulePerm(existing().companyId, 'manufacturing', 'approve') || hasModulePerm(existing().companyId, 'qc', 'approve'))));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /vehicle_serials/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && isActiveUserInCompany(existing().companyId);
+      allow list: if isEmailVerified() && isActiveUserInCompany(existing().companyId);
+      allow create: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(incoming().companyId) || (isActiveUserInCompany(incoming().companyId) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (isActiveUserInCompany(existing().companyId) &&
+        incoming().companyId == existing().companyId));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /quality_checks/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'qc', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'qc', 'view');
+      allow create: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(incoming().companyId) || (hasModulePerm(incoming().companyId, 'qc', 'add') &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time));
+      allow update: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /sales_orders/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'sales', 'view'));
+      allow list: if isEmailVerified() && (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'sales', 'view'));
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) &&
+        (hasModulePerm(incoming().companyId, 'sales', 'add') ||
+          hasModulePermOrFallback(incoming().companyId, 'telecalling', 'sales', 'add'))));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) &&
+        (hasModulePerm(existing().companyId, 'sales', 'edit') ||
+          hasModulePerm(existing().companyId, 'sales', 'approve') ||
+          isCompanyAdmin(existing().companyId))));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /sales_invoices/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'invoices', 'view'));
+      allow list: if isEmailVerified() && (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'invoices', 'view'));
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) &&
+        (hasModulePerm(incoming().companyId, 'invoices', 'add') || hasModulePerm(incoming().companyId, 'invoices', 'post'))));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) &&
+        (hasModulePerm(existing().companyId, 'invoices', 'edit') || hasModulePerm(existing().companyId, 'accounts', 'post'))));
+      // Legally required GST tax invoices cannot be permanently hard-deleted (use soft-delete/cancel with audit reason)
+      allow delete: if false;
+    }
+
+    match /chart_of_accounts/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'accounts', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'accounts', 'view');
+      allow create: if isEmailVerified() && isValidId(docId) && isActiveUserInCompany(incoming().companyId) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'accounts', 'edit'));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    // Double-entry Journal Entries: balanced debits == credits, strictly immutable
+    match /journal_entries/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'accounts', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'accounts', 'view');
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        isActiveUserInCompany(incoming().companyId) &&
+        incoming().totalDebit is number && incoming().totalCredit is number &&
+        incoming().totalDebit > 0 &&
+        incoming().totalDebit == incoming().totalCredit &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+      allow delete: if false;
+    }
+
+    match /expenses/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'expenses', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'expenses', 'view');
+      allow create: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(incoming().companyId) || (hasModulePerm(incoming().companyId, 'expenses', 'add') &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time));
+      allow update: if isEmailVerified() && isValidId(docId) &&
+        (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'expenses', 'edit') || hasModulePerm(existing().companyId, 'expenses', 'approve'));
+      // Financial expense records use soft-delete/cancel with audit reason
+      allow delete: if false;
+    }
+
+    match /dispatches/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'dispatch', 'view') ||
+        hasModulePerm(existing().companyId, 'invoices', 'view') ||
+        hasModulePerm(existing().companyId, 'inventory', 'view')
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'dispatch', 'view') ||
+        hasModulePerm(existing().companyId, 'invoices', 'view') ||
+        hasModulePerm(existing().companyId, 'inventory', 'view')
+      );
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) &&
+        (isCompanyAdmin(incoming().companyId) || hasModulePerm(incoming().companyId, 'dispatch', 'add'))));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'dispatch', 'edit') ||
+        hasModulePerm(existing().companyId, 'dispatch', 'approve') ||
+        (hasModulePerm(existing().companyId, 'inventory', 'approve') &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'vehicles', 'readinessStatus', 'storeVerified', 'storeVerifiedBy',
+            'storeVerifiedByUid', 'storeVerifiedAt', 'storeNotes',
+            'challanCompleted', 'completedAt', 'status', 'updatedAt', 'updatedBy'
+          ])) ||
+        (hasModulePerm(existing().companyId, 'invoices', 'post') &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'invoiceId', 'invoiceNumber', 'linkedInvoiceIds', 'linkedInvoiceNumbers',
+            'vehicles', 'readinessStatus', 'updatedAt', 'updatedBy'
+          ]))
+      )));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    // Component Serial Inventory (Chassis / Motor / Controller / Battery / Charger)
+    match /component_serials/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        (resource == null && (isBootstrapAdmin() || (hasUserDoc() && isActiveUserInCompany(getUserDoc().companyId)))) ||
+        (resource != null && isActiveUserInCompany(existing().companyId))
+      );
+      allow list: if isEmailVerified() && isActiveUserInCompany(existing().companyId);
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) &&
+        incoming().componentType in ['Chassis', 'Motor', 'Controller', 'Battery', 'Charger'] &&
+        incoming().serialNumber is string && incoming().serialNumber.size() >= 3 && incoming().serialNumber.size() <= 64 &&
+        incoming().status in ['AVAILABLE', 'RESERVED', 'ISSUED', 'DAMAGED', 'RETURNED'] &&
+        (isCompanyAdmin(incoming().companyId) ||
+          hasModulePerm(incoming().companyId, 'inventory', 'add') ||
+          hasModulePerm(incoming().companyId, 'inventory', 'edit') ||
+          hasModulePerm(incoming().companyId, 'dispatch', 'add') ||
+          hasModulePerm(incoming().companyId, 'dispatch', 'edit'));
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) &&
+        incoming().serialNumber == existing().serialNumber &&
+        incoming().componentType == existing().componentType &&
+        incoming().status in ['AVAILABLE', 'RESERVED', 'ISSUED', 'DAMAGED', 'RETURNED'] &&
+        (isCompanyAdmin(existing().companyId) ||
+          hasModulePerm(existing().companyId, 'inventory', 'edit') ||
+          hasModulePerm(existing().companyId, 'inventory', 'approve') ||
+          hasModulePerm(existing().companyId, 'dispatch', 'edit') ||
+          hasModulePerm(existing().companyId, 'dispatch', 'approve') ||
+          hasModulePerm(existing().companyId, 'invoices', 'post'));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    // Immutable Serial Number Lifecycle History
+    match /serial_number_history/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && isActiveUserInCompany(existing().companyId);
+      allow list: if isEmailVerified() && isActiveUserInCompany(existing().companyId);
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        isActiveUserInCompany(incoming().companyId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().serialNumber is string && incoming().serialNumber.size() >= 1 && incoming().serialNumber.size() <= 64 &&
+        incoming().componentType in ['Chassis', 'Motor', 'Controller', 'Battery', 'Charger', 'Vehicle'] &&
+        incoming().action in ['REGISTERED', 'UPDATED', 'RESERVED', 'RELEASED', 'VERIFIED', 'ISSUED', 'READY_FOR_BILLING', 'INVOICED', 'DISPATCHED', 'DELIVERED', 'ADMIN_OVERRIDE'];
+      allow update, delete: if false;
+    }
+
+    match /gate_passes/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'gate_pass', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'gate_pass', 'view');
+      allow create: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(incoming().companyId) || (hasModulePerm(incoming().companyId, 'gate_pass', 'add') &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time));
+      allow update: if isEmailVerified() && isValidId(docId) &&
+        (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'gate_pass', 'edit') || hasModulePerm(existing().companyId, 'gate_pass', 'approve'));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /smart_cards/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'smart_card', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'smart_card', 'view');
+      allow create: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(incoming().companyId) || (hasModulePerm(incoming().companyId, 'smart_card', 'add') &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'smart_card', 'print'));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /service_jobs/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'service', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'service', 'view');
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) && hasModulePerm(incoming().companyId, 'service', 'add')));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) &&
+        (hasModulePerm(existing().companyId, 'service', 'edit') ||
+          hasModulePerm(existing().companyId, 'service', 'approve') ||
+          hasModulePerm(existing().companyId, 'accounts', 'approve') ||
+          isCompanyAdmin(existing().companyId))));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /warranty_records/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePerm(existing().companyId, 'warranty', 'view');
+      allow list: if isEmailVerified() && hasModulePerm(existing().companyId, 'warranty', 'view');
+      allow create: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(incoming().companyId) || (
+        (hasModulePerm(incoming().companyId, 'warranty', 'add') || hasModulePerm(incoming().companyId, 'invoices', 'post')) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time));
+      allow update: if isEmailVerified() && isValidId(docId) &&
+        (isSuperAdmin(existing().companyId) || hasModulePerm(existing().companyId, 'warranty', 'edit') || hasModulePerm(existing().companyId, 'warranty', 'approve'));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 8: Vehicle Model, Colour, Battery, Charger Masters & Party Ledgers
+    // -------------------------------------------------------------------------
+    match /colours/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePermOrFallback(existing().companyId, 'colours', 'products', 'view');
+      allow list: if isEmailVerified() && hasModulePermOrFallback(existing().companyId, 'colours', 'products', 'view');
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) &&
+        hasModulePermOrFallback(incoming().companyId, 'colours', 'products', 'add')));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) &&
+        hasModulePermOrFallback(existing().companyId, 'colours', 'products', 'edit')));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /batteries/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePermOrFallback(existing().companyId, 'batteries', 'products', 'view');
+      allow list: if isEmailVerified() && hasModulePermOrFallback(existing().companyId, 'batteries', 'products', 'view');
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) &&
+        hasModulePermOrFallback(incoming().companyId, 'batteries', 'products', 'add')));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) &&
+        hasModulePermOrFallback(existing().companyId, 'batteries', 'products', 'edit')));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /chargers/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePermOrFallback(existing().companyId, 'chargers', 'products', 'view');
+      allow list: if isEmailVerified() && hasModulePermOrFallback(existing().companyId, 'chargers', 'products', 'view');
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) &&
+        hasModulePermOrFallback(incoming().companyId, 'chargers', 'products', 'add')));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) &&
+        hasModulePermOrFallback(existing().companyId, 'chargers', 'products', 'edit')));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /vl_models/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && hasModulePermOrFallback(existing().companyId, 'vl_models', 'products', 'view');
+      allow list: if isEmailVerified() && hasModulePermOrFallback(existing().companyId, 'vl_models', 'products', 'view');
+      allow create: if isEmailVerified() && (isSuperAdmin(incoming().companyId) || (hasCompanyRecordCreateFields(docId, incoming()) &&
+        hasModulePermOrFallback(incoming().companyId, 'vl_models', 'products', 'add')));
+      allow update: if isEmailVerified() && isValidId(docId) && (isSuperAdmin(existing().companyId) || (hasCompanyRecordUpdateFields(docId, incoming()) &&
+        hasModulePermOrFallback(existing().companyId, 'vl_models', 'products', 'edit')));
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    // Immutable, append-only party ledger transactions (idempotent deterministic doc IDs)
+    match /ledger_transactions/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        (resource == null && (isBootstrapAdmin() || (hasUserDoc() && isActiveUserInCompany(getUserDoc().companyId)))) ||
+        (resource != null && (
+          hasModulePermOrFallback(existing().companyId, 'accounts', 'accounts', 'view') ||
+          (existing().partyType == 'Dealer' && hasModulePermOrFallback(existing().companyId, 'dealer_ledger', 'dealers', 'view')) ||
+          (existing().partyType == 'Customer' && hasModulePermOrFallback(existing().companyId, 'customer_ledger', 'customers', 'view')) ||
+          (existing().partyType == 'Vendor' && hasModulePermOrFallback(existing().companyId, 'vendor_ledger', 'suppliers', 'view'))
+        ))
+      );
+      allow list: if isEmailVerified() && (
+        hasModulePerm(existing().companyId, 'accounts', 'view') ||
+        (existing().partyType == 'Dealer' && hasModulePermOrFallback(existing().companyId, 'dealer_ledger', 'dealers', 'view')) ||
+        (existing().partyType == 'Customer' && hasModulePermOrFallback(existing().companyId, 'customer_ledger', 'customers', 'view')) ||
+        (existing().partyType == 'Vendor' && hasModulePermOrFallback(existing().companyId, 'vendor_ledger', 'suppliers', 'view'))
+      );
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) &&
+        incoming().partyType in ['Dealer', 'Customer', 'Vendor'] &&
+        incoming().debit is number && incoming().debit >= 0 &&
+        incoming().credit is number && incoming().credit >= 0 &&
+        (incoming().debit > 0 || incoming().credit > 0 || incoming().txType in ['OPENING', 'PROFORMA_REF', 'GRN_REF']) &&
+        (
+          hasModulePerm(incoming().companyId, 'accounts', 'post') ||
+          hasModulePerm(incoming().companyId, 'invoices', 'post') ||
+          (incoming().partyType == 'Dealer' && (hasModulePerm(incoming().companyId, 'dealer_ledger', 'post') || hasModulePerm(incoming().companyId, 'dealers', 'add'))) ||
+          (incoming().partyType == 'Customer' && (hasModulePerm(incoming().companyId, 'customer_ledger', 'post') || hasModulePerm(incoming().companyId, 'customers', 'add'))) ||
+          (incoming().partyType == 'Vendor' && (hasModulePerm(incoming().companyId, 'vendor_ledger', 'post') || hasModulePerm(incoming().companyId, 'purchase', 'approve') || hasModulePerm(incoming().companyId, 'suppliers', 'add')))
+        );
+      allow update, delete: if false;
+    }
+
+    match /purchase_invoices/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        hasModulePermOrFallback(existing().companyId, 'vendor_ledger', 'purchase', 'view') ||
+        hasModulePerm(existing().companyId, 'accounts', 'view')
+      );
+      allow list: if isEmailVerified() && (
+        hasModulePermOrFallback(existing().companyId, 'vendor_ledger', 'purchase', 'view') ||
+        hasModulePerm(existing().companyId, 'accounts', 'view')
+      );
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) &&
+        incoming().grandTotal is number && incoming().grandTotal > 0 &&
+        (hasModulePerm(incoming().companyId, 'purchase', 'approve') ||
+          hasModulePerm(incoming().companyId, 'vendor_ledger', 'post') ||
+          hasModulePerm(incoming().companyId, 'accounts', 'post'));
+      // Allow payment updates for accounts/vendor ledger, or full override for Super Admin
+      allow update: if isEmailVerified() && isValidId(docId) && (
+        isSuperAdmin(existing().companyId) ||
+        (hasCompanyRecordUpdateFields(docId, incoming()) &&
+          incoming().grandTotal == existing().grandTotal &&
+          incoming().supplierId == existing().supplierId &&
+          (hasModulePerm(existing().companyId, 'vendor_ledger', 'post') ||
+            hasModulePerm(existing().companyId, 'accounts', 'post')))
+      );
+      // Statutory purchase invoices use soft-delete/cancel with audit reason
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 9: Universal Department Payment Request & Purchase Payment Management
+    // -------------------------------------------------------------------------
+    match /payment_requests/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view') ||
+        existing().createdBy == request.auth.uid
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view') ||
+        existing().createdBy == request.auth.uid
+      );
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) &&
+        hasModulePermOrFallback(incoming().companyId, 'payment_requests', 'expenses', 'add') &&
+        incoming().status in ['Draft', 'Submitted', 'Department Verification', 'Pending Admin Approval'] &&
+        incoming().requestedAmount is number && incoming().requestedAmount > 0 &&
+        incoming().paidAmount == 0;
+      allow update: if isEmailVerified() && isValidId(docId) && (
+        isSuperAdmin(existing().companyId) ||
+        (hasCompanyRecordUpdateFields(docId, incoming()) && (
+          // Requester edits/submits own Draft or Returned request
+          (existing().status in ['Draft', 'Returned for Correction'] &&
+            incoming().status in ['Draft', 'Submitted', 'Department Verification', 'Pending Admin Approval'] &&
+            incoming().paidAmount == existing().paidAmount &&
+            (existing().createdBy == request.auth.uid || isCompanyAdmin(existing().companyId) ||
+              hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'edit'))) ||
+          // Approver verifies/approves/rejects/returns (approval NEVER sets Paid/Completed directly)
+          (existing().status in ['Submitted', 'Department Verification', 'Pending Admin Approval', 'Approved'] &&
+            incoming().status in ['Department Verification', 'Pending Admin Approval', 'Approved', 'Sent to Accounts', 'Rejected', 'Returned for Correction'] &&
+            incoming().paidAmount == existing().paidAmount &&
+            (
+              isCompanyAdmin(existing().companyId) ||
+              (existing().createdBy != request.auth.uid && (
+                hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'approve') ||
+                hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'reject')
+              ))
+            )) ||
+          // Accounts executes partial/full payment posting
+          (existing().status in ['Approved', 'Sent to Accounts', 'Payment Processing', 'Partially Paid'] &&
+            incoming().status in ['Payment Processing', 'Partially Paid', 'Paid', 'Completed'] &&
+            incoming().paidAmount is number &&
+            incoming().paidAmount >= existing().paidAmount &&
+            incoming().paidAmount <= existing().approvedAmount + 0.01 &&
+            (isCompanyAdmin(existing().companyId) ||
+              hasModulePermOrFallback(existing().companyId, 'payment_requests', 'accounts', 'post') ||
+              hasModulePerm(existing().companyId, 'accounts', 'post')))
+        ))
+      );
+      allow delete: if false;
+    }
+
+    match /payment_request_items/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view')
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view')
+      );
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        hasModulePermOrFallback(incoming().companyId, 'payment_requests', 'expenses', 'add') &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isEmailVerified() && isValidId(docId) &&
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'edit') &&
+        incoming().companyId == existing().companyId;
+      allow delete: if false;
+    }
+
+    match /payment_approvals/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view')
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view')
+      );
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        isActiveUserInCompany(incoming().companyId) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /payment_transactions/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        (resource == null && (isBootstrapAdmin() || (hasUserDoc() && isActiveUserInCompany(getUserDoc().companyId)))) ||
+        (resource != null && (
+          isCompanyAdmin(existing().companyId) ||
+          hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view') ||
+          hasModulePerm(existing().companyId, 'accounts', 'view')
+        ))
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view') ||
+        hasModulePerm(existing().companyId, 'accounts', 'view')
+      );
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        incoming().amount is number && incoming().amount > 0 &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time &&
+        (isCompanyAdmin(incoming().companyId) ||
+          hasModulePermOrFallback(incoming().companyId, 'payment_requests', 'accounts', 'post') ||
+          hasModulePerm(incoming().companyId, 'accounts', 'post'));
+      allow update, delete: if false;
+    }
+
+    match /payment_vouchers/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view') ||
+        hasModulePerm(existing().companyId, 'accounts', 'view')
+      );
+      allow list: if isEmailVerified() && (
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'payment_requests', 'expenses', 'view') ||
+        hasModulePerm(existing().companyId, 'accounts', 'view')
+      );
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        incoming().amount is number && incoming().amount > 0 &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time &&
+        (isCompanyAdmin(incoming().companyId) ||
+          hasModulePermOrFallback(incoming().companyId, 'payment_requests', 'accounts', 'post') ||
+          hasModulePerm(incoming().companyId, 'accounts', 'post'));
+      allow update, delete: if false;
+    }
+
+    match /expense_categories/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && isActiveUserInCompany(existing().companyId);
+      allow list: if isEmailVerified() && isActiveUserInCompany(existing().companyId);
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) &&
+        (isCompanyAdmin(incoming().companyId) ||
+          hasModulePerm(incoming().companyId, 'expense_categories', 'add'));
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) &&
+        (isCompanyAdmin(existing().companyId) ||
+          hasModulePerm(existing().companyId, 'expense_categories', 'edit'));
+      allow delete: if false;
+    }
+
+    match /payment_approval_rules/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && isActiveUserInCompany(existing().companyId);
+      allow list: if isEmailVerified() && isActiveUserInCompany(existing().companyId);
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) &&
+        isCompanyAdmin(incoming().companyId);
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) &&
+        isCompanyAdmin(existing().companyId);
+      allow delete: if false;
+    }
+
+    match /erp_notifications/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && isActiveUserInCompany(existing().companyId);
+      allow list: if isEmailVerified() && isActiveUserInCompany(existing().companyId);
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        isActiveUserInCompany(incoming().companyId) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isEmailVerified() && isValidId(docId) &&
+        isActiveUserInCompany(existing().companyId) &&
+        incoming().companyId == existing().companyId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Existing System Integration Collections
+    // -------------------------------------------------------------------------
+    // Login User ID -> Auth email lookup (NO passwords, NO PII, NO public list)
+    match /login_user_map/{loginUserId} {
+      allow get: if isValidId(loginUserId);
+      allow list: if isEmailVerified() && isCompanyAdmin(existing().companyId);
+      allow create: if isEmailVerified() &&
+        hasCompanyRecordCreateFields(loginUserId, incoming()) &&
+        incoming().keys().hasOnly([
+          'id', 'companyId', 'loginUserId', 'email', 'uid', 'status',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 160 &&
+        incoming().loginUserId is string && incoming().loginUserId.size() >= 3 && incoming().loginUserId.size() <= 64 &&
+        incoming().status in ['active', 'disabled'] &&
+        isCompanyAdmin(incoming().companyId) &&
+        hasModulePerm(incoming().companyId, 'users', 'add');
+      allow update: if isEmailVerified() &&
+        hasCompanyRecordUpdateFields(loginUserId, incoming()) &&
+        incoming().keys().hasOnly([
+          'id', 'companyId', 'loginUserId', 'email', 'uid', 'status',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        incoming().status in ['active', 'disabled'] &&
+        isCompanyAdmin(existing().companyId) &&
+        hasModulePerm(existing().companyId, 'users', 'edit');
+      allow delete: if false;
+    }
+
+    match /costing_sheets/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'accounts', 'view') ||
+        hasModulePerm(existing().companyId, 'vl_models', 'view') ||
+        hasModulePerm(existing().companyId, 'bom', 'view')
+      );
+      allow list: if isEmailVerified() && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'accounts', 'view') ||
+        hasModulePerm(existing().companyId, 'vl_models', 'view') ||
+        hasModulePerm(existing().companyId, 'bom', 'view')
+      );
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && (
+        isSuperAdmin(incoming().companyId) ||
+        isCompanyAdmin(incoming().companyId) ||
+        hasModulePerm(incoming().companyId, 'accounts', 'add') ||
+        hasModulePerm(incoming().companyId, 'accounts', 'edit')
+      );
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'accounts', 'edit') ||
+        hasModulePerm(existing().companyId, 'accounts', 'approve')
+      );
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /telecalling_leads/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'telecalling', 'sales', 'view')
+      );
+      allow list: if isEmailVerified() && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'telecalling', 'sales', 'view')
+      );
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && (
+        isSuperAdmin(incoming().companyId) ||
+        isCompanyAdmin(incoming().companyId) ||
+        hasModulePermOrFallback(incoming().companyId, 'telecalling', 'sales', 'add')
+      );
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePermOrFallback(existing().companyId, 'telecalling', 'sales', 'edit')
+      );
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /service_calls/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'service', 'view') ||
+        hasModulePerm(existing().companyId, 'customer_ledger', 'view') ||
+        hasModulePerm(existing().companyId, 'customers', 'view')
+      );
+      allow list: if isEmailVerified() && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'service', 'view') ||
+        hasModulePerm(existing().companyId, 'customer_ledger', 'view') ||
+        hasModulePerm(existing().companyId, 'customers', 'view')
+      );
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && (
+        isSuperAdmin(incoming().companyId) ||
+        isCompanyAdmin(incoming().companyId) ||
+        hasModulePerm(incoming().companyId, 'service', 'add')
+      );
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'service', 'edit') ||
+        hasModulePerm(existing().companyId, 'service', 'approve')
+      );
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    match /repair_replacement_requests/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'service', 'view') ||
+        hasModulePerm(existing().companyId, 'warranty', 'view') ||
+        hasModulePerm(existing().companyId, 'inventory', 'view')
+      );
+      allow list: if isEmailVerified() && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'service', 'view') ||
+        hasModulePerm(existing().companyId, 'warranty', 'view') ||
+        hasModulePerm(existing().companyId, 'inventory', 'view')
+      );
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) && (
+        isSuperAdmin(incoming().companyId) ||
+        isCompanyAdmin(incoming().companyId) ||
+        hasModulePerm(incoming().companyId, 'service', 'add') ||
+        hasModulePerm(incoming().companyId, 'warranty', 'add')
+      );
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) && (
+        isSuperAdmin(existing().companyId) ||
+        isCompanyAdmin(existing().companyId) ||
+        hasModulePerm(existing().companyId, 'service', 'approve') ||
+        hasModulePerm(existing().companyId, 'warranty', 'approve') ||
+        hasModulePerm(existing().companyId, 'inventory', 'approve')
+      );
+      allow delete: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+    }
+
+    // Dynamic Tax Invoice Template & Style Customizer Settings
+    match /invoice_settings/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (
+        (resource == null && (isBootstrapAdmin() || (hasUserDoc() && isActiveUserInCompany(getUserDoc().companyId)))) ||
+        (resource != null && isActiveUserInCompany(existing().companyId))
+      );
+      allow list: if isEmailVerified() && isActiveUserInCompany(existing().companyId);
+      allow create: if isEmailVerified() && hasCompanyRecordCreateFields(docId, incoming()) &&
+        incoming().primaryColor is string && incoming().primaryColor.matches('^#[0-9a-fA-F]{6}$') &&
+        incoming().secondaryColor is string && incoming().secondaryColor.matches('^#[0-9a-fA-F]{6}$') &&
+        (!('accentColor' in incoming()) || (incoming().accentColor is string && incoming().accentColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+        incoming().borderColor is string && incoming().borderColor.matches('^#[0-9a-fA-F]{6}$') &&
+        incoming().textColor is string && incoming().textColor.matches('^#[0-9a-fA-F]{6}$') &&
+        incoming().fontFamily in ['Inter', 'Roboto', 'Poppins', 'Public Sans'] &&
+        incoming().fontSizeScale is number && incoming().fontSizeScale >= 0.8 && incoming().fontSizeScale <= 1.25 &&
+        (!('headerLayout' in incoming()) || incoming().headerLayout in ['standard', 'centered', 'compact']) &&
+        (!('footerLayout' in incoming()) || incoming().footerLayout in ['standard', 'minimal', 'detailed']) &&
+        (!('defaultPaperOrientation' in incoming()) || incoming().defaultPaperOrientation in ['portrait', 'landscape']) &&
+        (isSuperAdmin(incoming().companyId) ||
+          isCompanyAdmin(incoming().companyId) ||
+          hasModulePerm(incoming().companyId, 'company', 'edit') ||
+          hasModulePerm(incoming().companyId, 'settings', 'edit') ||
+          hasModulePerm(incoming().companyId, 'invoices', 'edit'));
+      allow update: if isEmailVerified() && hasCompanyRecordUpdateFields(docId, incoming()) &&
+        incoming().primaryColor is string && incoming().primaryColor.matches('^#[0-9a-fA-F]{6}$') &&
+        incoming().secondaryColor is string && incoming().secondaryColor.matches('^#[0-9a-fA-F]{6}$') &&
+        (!('accentColor' in incoming()) || (incoming().accentColor is string && incoming().accentColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+        incoming().borderColor is string && incoming().borderColor.matches('^#[0-9a-fA-F]{6}$') &&
+        incoming().textColor is string && incoming().textColor.matches('^#[0-9a-fA-F]{6}$') &&
+        incoming().fontFamily in ['Inter', 'Roboto', 'Poppins', 'Public Sans'] &&
+        incoming().fontSizeScale is number && incoming().fontSizeScale >= 0.8 && incoming().fontSizeScale <= 1.25 &&
+        (!('headerLayout' in incoming()) || incoming().headerLayout in ['standard', 'centered', 'compact']) &&
+        (!('footerLayout' in incoming()) || incoming().footerLayout in ['standard', 'minimal', 'detailed']) &&
+        (!('defaultPaperOrientation' in incoming()) || incoming().defaultPaperOrientation in ['portrait', 'landscape']) &&
+        (isSuperAdmin(existing().companyId) ||
+          isCompanyAdmin(existing().companyId) ||
+          hasModulePerm(existing().companyId, 'company', 'edit') ||
+          hasModulePerm(existing().companyId, 'settings', 'edit') ||
+          hasModulePerm(existing().companyId, 'invoices', 'edit'));
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Super Admin Control System Collections (Strictly Backend-Enforced)
+    // -------------------------------------------------------------------------
+    match /recycle_bin/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+      allow list: if isEmailVerified() && isSuperAdmin(existing().companyId);
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        isSuperAdmin(incoming().companyId) &&
+        incoming().id == docId &&
+        incoming().deletedByUid == request.auth.uid &&
+        incoming().deletedAt == request.time &&
+        incoming().status == 'deleted';
+      allow update: if isEmailVerified() && isValidId(docId) &&
+        isSuperAdmin(existing().companyId) &&
+        incoming().companyId == existing().companyId &&
+        incoming().originalCollection == existing().originalCollection &&
+        incoming().originalDocId == existing().originalDocId &&
+        incoming().deletedByUid == existing().deletedByUid &&
+        incoming().deletedAt == existing().deletedAt &&
+        incoming().status in ['restored', 'permanently_deleted'];
+      // Recycle bin history entries remain immutable for audit traceability
+      allow delete: if false;
+    }
+
+    // Immutable Field-Level Edit History & Diff Trail
+    match /record_edit_history/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+      allow list: if isEmailVerified() && isSuperAdmin(existing().companyId);
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        isActiveUserInCompany(incoming().companyId) &&
+        incoming().id == docId &&
+        incoming().editedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().module is string && incoming().module.size() >= 1 && incoming().module.size() <= 80 &&
+        incoming().reason is string && incoming().reason.size() <= 1000;
+      allow update, delete: if false;
+    }
+
+    // Immutable Login / Access Attempt History
+    match /login_history/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+      allow list: if isEmailVerified() && isSuperAdmin(existing().companyId);
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        isActiveUserInCompany(incoming().companyId) &&
+        incoming().id == docId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().eventType in ['LOGIN', 'LOGOUT', 'LOCKED_ATTEMPT', 'DISABLED_ATTEMPT'];
+      allow update, delete: if false;
+    }
+
+    // Managed Financial Years
+    match /financial_years/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && (isAnySuperAdmin() || isActiveUserInCompany(existing().companyId));
+      allow list: if isEmailVerified() && (isAnySuperAdmin() || isActiveUserInCompany(existing().companyId));
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        isSuperAdmin(incoming().companyId) &&
+        incoming().id == docId &&
+        incoming().status in ['open', 'closed', 'locked'];
+      allow update: if isEmailVerified() && isValidId(docId) &&
+        isSuperAdmin(existing().companyId) &&
+        incoming().companyId == existing().companyId &&
+        incoming().status in ['open', 'closed', 'locked'];
+      allow delete: if false;
+    }
+
+    // Immutable Backup Snapshot Manifests
+    match /backup_snapshots/{docId} {
+      allow get: if isEmailVerified() && isValidId(docId) && isSuperAdmin(existing().companyId);
+      allow list: if isEmailVerified() && isSuperAdmin(existing().companyId);
+      allow create: if isEmailVerified() && isValidId(docId) &&
+        isSuperAdmin(incoming().companyId) &&
+        incoming().id == docId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

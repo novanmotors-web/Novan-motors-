@@ -1,0 +1,382 @@
+{
+  "entities": {
+    "Company": {
+      "title": "Company",
+      "description": "Tenant company master configuration including legal, GSTIN, banking, and branding settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "legalName": { "type": "string", "maxLength": 200 },
+        "businessType": { "type": "string", "maxLength": 160 },
+        "country": { "type": "string", "maxLength": 60 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "logoWidth": { "type": "number" },
+        "logoHeight": { "type": "number" },
+        "address": { "type": "string", "maxLength": 400 },
+        "city": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 100 },
+        "stateCode": { "type": "string", "maxLength": 10 },
+        "pincode": { "type": "string", "maxLength": 20 },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "pan": { "type": "string", "maxLength": 20 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "website": { "type": "string", "maxLength": 200 },
+        "bankName": { "type": "string", "maxLength": 160 },
+        "bankAccountNumber": { "type": "string", "maxLength": 60 },
+        "bankIfsc": { "type": "string", "maxLength": 30 },
+        "bankBranch": { "type": "string", "maxLength": 160 },
+        "invoiceTerms": { "type": "string", "maxLength": 1500 },
+        "invoicePrefix": { "type": "string", "maxLength": 20 },
+        "allowNegativeStock": { "type": "boolean" },
+        "defaultLanguage": { "type": "string", "enum": ["en", "bn"] },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "name", "country", "currency", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Company operational branch master record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 400 },
+        "city": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 100 },
+        "pincode": { "type": "string", "maxLength": 20 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "managerName": { "type": "string", "maxLength": 120 },
+        "isHeadOffice": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "companyId", "code", "name", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "Warehouse": {
+      "title": "Warehouse",
+      "description": "Warehouse master linked to a branch and isolated per company and authorized users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 400 },
+        "managerName": { "type": "string", "maxLength": 120 },
+        "managerPhone": { "type": "string", "maxLength": 40 },
+        "capacity": { "type": "number" },
+        "capacityUnit": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "companyId", "branchId", "code", "name", "capacity", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "Role": {
+      "title": "Role",
+      "description": "RBAC role defining granular module permissions (view, add, edit, delete, approve, print, export).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 300 },
+        "isSystem": { "type": "boolean" },
+        "isAdminRole": { "type": "boolean" },
+        "permissions": { "type": "object" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "companyId", "code", "name", "isSystem", "isAdminRole", "permissions", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated ERP user profile with assigned roles, branches, warehouses, and server-enforced module permissions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "isAdmin": { "type": "boolean" },
+        "roleIds": { "type": "array" },
+        "branchIds": { "type": "array" },
+        "warehouseIds": { "type": "array" },
+        "modulePermissions": { "type": "object" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "bn"] },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "uid", "companyId", "displayName", "email", "isAdmin", "roleIds", "branchIds", "warehouseIds", "modulePermissions", "preferredLanguage", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "UserInvite": {
+      "title": "UserInvite",
+      "description": "Admin-created user invitation defining company, roles, branch access, and warehouse access prior to first sign-in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "isAdmin": { "type": "boolean" },
+        "roleIds": { "type": "array" },
+        "branchIds": { "type": "array" },
+        "warehouseIds": { "type": "array" },
+        "modulePermissions": { "type": "object" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "acceptedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "companyId", "email", "displayName", "isAdmin", "roleIds", "branchIds", "warehouseIds", "modulePermissions", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Product Master covering Finished EVs, Spare Parts, Batteries, Chargers, Motors, Controllers, Chassis, Raw Materials, and Accessories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sku": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "brand": { "type": "string", "maxLength": 100 },
+        "model": { "type": "string", "maxLength": 100 },
+        "colour": { "type": "string", "maxLength": 60 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "hsnCode": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "gstRate": { "type": "number" },
+        "purchasePrice": { "type": "number" },
+        "salesPrice": { "type": "number" },
+        "minimumStock": { "type": "number" },
+        "productType": {
+          "type": "string",
+          "enum": ["Finished Vehicle", "Spare Parts", "Raw Materials", "Battery", "Charger", "Motor", "Controller", "Chassis", "Accessories", "Consumables"]
+        },
+        "serialNumberRequired": { "type": "boolean" },
+        "barcode": { "type": "string", "maxLength": 100 },
+        "defaultWarehouseId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "companyId", "productCode", "sku", "name", "category", "unit", "hsnCode", "gstRate", "purchasePrice", "salesPrice", "minimumStock", "productType", "serialNumberRequired", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only audit trail recording logins, record modifications, permission changes, exports, and prints.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "warehouseId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "module": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityLabel": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "changes": { "type": "object" },
+        "status": { "type": "string", "enum": ["success", "denied", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "userId", "userEmail", "module", "action", "entityType", "summary", "status", "createdAt"]
+    },
+    "ComponentSerial": {
+      "title": "ComponentSerial",
+      "description": "Unique serial number record for Chassis, Motor, Controller, Battery, or Charger linked to central warehouse inventory.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productCode": { "type": "string", "maxLength": 60 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "componentType": { "type": "string", "enum": ["Chassis", "Motor", "Controller", "Battery", "Charger"] },
+        "serialNumber": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["AVAILABLE", "RESERVED", "ISSUED", "DAMAGED", "RETURNED"] },
+        "allocatedDispatchId": { "type": "string", "maxLength": 128 },
+        "allocatedDispatchNumber": { "type": "string", "maxLength": 80 },
+        "allocatedChassisNumber": { "type": "string", "maxLength": 64 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 80 },
+        "remarks": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "companyId", "warehouseId", "componentType", "serialNumber", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "SerialHistoryEntry": {
+      "title": "SerialHistoryEntry",
+      "description": "Append-only immutable audit history for vehicle and component serial number lifecycle transitions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseId": { "type": "string", "maxLength": 128 },
+        "componentType": { "type": "string", "enum": ["Chassis", "Motor", "Controller", "Battery", "Charger", "Vehicle"] },
+        "serialNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "chassisNumber": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "enum": ["REGISTERED", "UPDATED", "RESERVED", "RELEASED", "VERIFIED", "ISSUED", "READY_FOR_BILLING", "INVOICED", "DISPATCHED", "DELIVERED", "ADMIN_OVERRIDE"] },
+        "previousStatus": { "type": "string", "maxLength": 60 },
+        "nextStatus": { "type": "string", "maxLength": 60 },
+        "referenceType": { "type": "string", "enum": ["DispatchChallan", "SalesInvoice", "ComponentSerial", "VehicleSerial"] },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "referenceNumber": { "type": "string", "maxLength": 80 },
+        "remarks": { "type": "string", "maxLength": 500 },
+        "isAdminOverride": { "type": "boolean" },
+        "overrideReason": { "type": "string", "maxLength": 500 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "componentType", "serialNumber", "action", "referenceType", "referenceId", "referenceNumber", "actorName", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "Company master settings isolated per companyId."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Operational branches linked to a company."
+    },
+    "/warehouses/{warehouseId}": {
+      "schema": { "$ref": "#/entities/Warehouse" },
+      "description": "Warehouses linked to a branch and isolated by company and assigned warehouseIds."
+    },
+    "/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/Role" },
+      "description": "Role definitions and granular module permission matrices."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profiles keyed by Firebase Auth UID; PII isolated to owner or Company Admin."
+    },
+    "/user_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/UserInvite" },
+      "description": "Admin-issued invitations mapping emails to company, roles, branches, and warehouses."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Product master items isolated per company and optional default warehouse."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only immutable audit logs."
+    },
+    "/customers/{docId}": { "description": "Retail & institutional customer master with opening/current balances." },
+    "/dealers/{docId}": { "description": "Authorized EV dealer master with credit limits and outstanding balances." },
+    "/suppliers/{docId}": { "description": "Domestic & import supplier master with GSTIN, PAN, and banking details." },
+    "/employees/{docId}": { "description": "Employee master linked to branch, department, and salary structure." },
+    "/attendance_records/{docId}": { "description": "Daily employee attendance records." },
+    "/payroll_records/{docId}": { "description": "Monthly payroll run records." },
+    "/transporters/{docId}": { "description": "Transporter, truck, and driver master records." },
+    "/catalog_config/{docId}": { "description": "Configurable product categories, vehicle models, colours, units, and warranty duration rules." },
+    "/purchase_orders/{docId}": { "description": "Purchase orders with GST lines and approval workflow." },
+    "/grns/{docId}": { "description": "Goods Receipt Notes linked to POs; immutable once Approved." },
+    "/stock_balances/{docId}": { "description": "Real-time warehouse x product stock balances." },
+    "/stock_movements/{docId}": { "description": "Immutable permanent inventory ledger movements." },
+    "/stock_transfers/{docId}": { "description": "Inter-warehouse stock transfer workflow records." },
+    "/import_shipments/{docId}": { "description": "Import container shipments with customs duty and landed cost allocation." },
+    "/boms/{docId}": { "description": "Bill of Materials per EV / E-Rickshaw model." },
+    "/production_orders/{docId}": { "description": "E-Rickshaw assembly work orders with BOM issue and cost tracking." },
+    "/vehicle_serials/{docId}": { "description": "Unique Vehicle, Chassis, Motor, Controller & Battery traceability records." },
+    "/quality_checks/{docId}": { "description": "Multi-stage manufacturing QC inspection checklists." },
+    "/sales_orders/{docId}": { "description": "Sales enquiries, quotations, and confirmed orders." },
+    "/sales_invoices/{docId}": { "description": "GST tax invoices (CGST+SGST / IGST) with vehicle serial allocation." },
+    "/chart_of_accounts/{docId}": { "description": "Double-entry Chart of Accounts heads." },
+    "/journal_entries/{docId}": { "description": "Immutable balanced double-entry accounting journal entries." },
+    "/expenses/{docId}": { "description": "Operational expense vouchers with approval status." },
+    "/dispatches/{docId}": { "description": "Vehicle dispatch & transporter loading records linked to invoices." },
+    "/gate_passes/{docId}": { "description": "Security gate passes with QR verification and returnable tracking." },
+    "/smart_cards/{docId}": { "description": "CR80 PVC Smart Card printing and reprint history records." },
+    "/service_jobs/{docId}": { "description": "After-sales service job cards with spare parts issue." },
+    "/warranty_records/{docId}": { "description": "Vehicle and EV component warranty registrations and claim logs." },
+    "/component_serials/{docId}": {
+      "schema": { "$ref": "#/entities/ComponentSerial" },
+      "description": "Unique component serial inventory for Chassis, Motor, Controller, Battery, and Charger."
+    },
+    "/serial_number_history/{docId}": {
+      "schema": { "$ref": "#/entities/SerialHistoryEntry" },
+      "description": "Immutable serial number lifecycle and movement history."
+    },
+    "/login_user_map/{loginUserId}": {
+      "description": "Non-secret mapping from normalized Login User ID to Firebase Auth email and uid (never stores passwords)."
+    },
+    "/costing_sheets/{docId}": {
+      "description": "Saved vehicle costing calculator sheets linked to VL Models and BOMs."
+    },
+    "/telecalling_leads/{docId}": {
+      "description": "Telecalling leads, follow-ups, and conversions into Customers and Sales Enquiries."
+    },
+    "/service_calls/{docId}": {
+      "description": "Existing customer support and service call logs linked to Customers, Vehicles, and Job Cards."
+    },
+    "/repair_replacement_requests/{docId}": {
+      "description": "Repair and warranty replacement approval requests integrated with spare parts inventory and warranty history."
+    },
+    "/invoice_settings/{docId}": {
+      "description": "Company-wide and branch-level global corporate document design settings including palette (primaryColor, secondaryColor, accentColor, borderColor, textColor), typography, headerLayout, footerLayout, defaultPaperOrientation, media URLs, numbering format, editable labels, static overrides, and section visibility toggles."
+    },
+    "/recycle_bin/{docId}": {
+      "description": "Soft-deleted ERP records retained for Super Admin inspection, restoration, or authorized permanent deletion of non-protected operational records."
+    },
+    "/record_edit_history/{docId}": {
+      "description": "Append-only immutable field-level edit, override, restore, and delete history with old/new snapshots, actor, reason, and device info."
+    },
+    "/login_history/{docId}": {
+      "description": "Append-only immutable authentication event log capturing LOGIN, LOGOUT, LOCKED_ATTEMPT, and DISABLED_ATTEMPT with device info."
+    },
+    "/financial_years/{docId}": {
+      "description": "Super Admin managed financial year registry (Open, Locked, Closed) supporting historical year access and overrides."
+    },
+    "/backup_snapshots/{docId}": {
+      "description": "Append-only immutable backup and pre-restore snapshot metadata manifests with checksums and collection counts."
+    }
+  }
+}

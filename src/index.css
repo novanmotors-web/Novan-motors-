@@ -1,0 +1,630 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', 'Noto Sans Bengali', system-ui, sans-serif;
+    --font-sans: 'Public Sans', 'Noto Sans Bengali', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* NOVAN MOTORS Official 3D Palette */
+    --novan-maroon: #5B1026;
+    --novan-maroon-deep: #3B0818;
+    --novan-maroon-void: #23040E;
+    --novan-burgundy: #801C3A;
+    --novan-gold: #D4AF75;
+    --novan-gold-bright: #EAD2A2;
+    --novan-gold-deep: #A67E3E;
+    --novan-white: #FFFFFF;
+    --novan-surface: #F7F5F6;
+    --novan-border: #E8E0E3;
+
+    /* Global Corporate Document Design System */
+    --doc-primary: #812238;
+    --doc-accent: #9CA3AF;
+    --doc-bg: #F4F6F9;
+    --doc-border: #C8CDD4;
+    --doc-text: #171717;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--novan-surface);
+    background-image:
+      radial-gradient(circle at 12% 8%, rgba(212, 175, 117, 0.08), transparent 36%),
+      radial-gradient(circle at 88% 92%, rgba(91, 16, 38, 0.05), transparent 40%);
+    background-attachment: fixed;
+    color: #1F1217;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  /* Subtle 3D bevel polish for inputs, selects & textareas across all 33 ERP modules */
+  main input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  main select,
+  main textarea,
+  [role='dialog'] input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  [role='dialog'] select,
+  [role='dialog'] textarea {
+    border-color: #DCD2D6;
+    box-shadow: inset 0 1px 2px rgba(59, 8, 24, 0.04);
+    transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  main input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):focus,
+  main select:focus,
+  main textarea:focus,
+  [role='dialog'] input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):focus,
+  [role='dialog'] select:focus,
+  [role='dialog'] textarea:focus {
+    outline: none;
+    border-color: #801C3A;
+    box-shadow: 0 0 0 3px rgba(212, 175, 117, 0.28), inset 0 1px 2px rgba(59, 8, 24, 0.05);
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  .cr80-card {
+    width: 85.6mm;
+    height: 53.98mm;
+  }
+}
+
+/* -------------------------------------------------------------------------
+   3D Perspective, Metallic Gold & Glassmorphism System (Compositor-Only)
+   ------------------------------------------------------------------------- */
+.perspective-scene {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.novan-maroon-bg {
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 15%, rgba(128, 28, 58, 0.72), transparent 60%),
+    radial-gradient(ellipse 65% 55% at 85% 85%, rgba(212, 175, 117, 0.22), transparent 55%),
+    linear-gradient(145deg, #5B1026 0%, #3B0818 52%, #20040D 100%);
+}
+
+.novan-sidebar-3d {
+  background:
+    radial-gradient(circle at 18% 0%, rgba(212, 175, 117, 0.14), transparent 34%),
+    linear-gradient(180deg, #5B1026 0%, #440B1C 50%, #260510 100%);
+  border-right: 1px solid rgba(212, 175, 117, 0.22);
+  box-shadow: 10px 0 32px -12px rgba(32, 4, 13, 0.42), inset -1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+.novan-topbar-glass {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(91, 16, 38, 0.1);
+  box-shadow: 0 8px 24px -18px rgba(59, 8, 24, 0.28);
+}
+
+.novan-glass-login {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.13) 0%, rgba(59, 8, 24, 0.56) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(212, 175, 117, 0.34);
+  box-shadow:
+    0 32px 70px -18px rgba(10, 1, 5, 0.72),
+    0 1px 0 rgba(234, 210, 162, 0.35) inset,
+    0 -1px 0 rgba(91, 16, 38, 0.5) inset;
+}
+
+.novan-3d-surface {
+  background: linear-gradient(180deg, #FFFFFF 0%, #FCFBFB 100%);
+  border: 1px solid rgba(91, 16, 38, 0.09);
+  box-shadow:
+    0 14px 32px -20px rgba(59, 8, 24, 0.22),
+    0 2px 6px -2px rgba(59, 8, 24, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.novan-btn-gold {
+  background: linear-gradient(135deg, #EAD2A2 0%, #D4AF75 48%, #B48A45 100%);
+  color: #2B0612;
+  border: 1px solid rgba(255, 242, 214, 0.65);
+  box-shadow:
+    0 10px 26px -8px rgba(212, 175, 117, 0.55),
+    0 3px 0 #8E692C,
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 160ms ease;
+}
+
+.novan-btn-gold:hover:not(:disabled) {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+  box-shadow:
+    0 14px 32px -6px rgba(212, 175, 117, 0.7),
+    0 4px 0 #8E692C,
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.novan-btn-gold:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 4px 12px -4px rgba(212, 175, 117, 0.45),
+    0 1px 0 #8E692C;
+}
+
+.novan-btn-maroon {
+  background: linear-gradient(135deg, #801C3A 0%, #5B1026 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(212, 175, 117, 0.3);
+  box-shadow:
+    0 8px 20px -8px rgba(91, 16, 38, 0.55),
+    0 3px 0 #380716,
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 160ms ease;
+}
+
+.novan-btn-maroon:hover:not(:disabled) {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+  box-shadow:
+    0 12px 26px -8px rgba(91, 16, 38, 0.65),
+    0 4px 0 #380716,
+    inset 0 1px 0 rgba(234, 210, 162, 0.35);
+}
+
+.novan-btn-maroon:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 4px 10px -4px rgba(91, 16, 38, 0.45),
+    0 1px 0 #380716;
+}
+
+.novan-gold-text {
+  background: linear-gradient(120deg, #F3E2BE 0%, #D4AF75 50%, #F0D9AA 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.novan-ring-orbit {
+  border-radius: 9999px;
+  border: 1.5px solid rgba(212, 175, 117, 0.38);
+  box-shadow: 0 0 24px rgba(212, 175, 117, 0.14), inset 0 0 18px rgba(212, 175, 117, 0.08);
+  will-change: transform;
+}
+
+.novan-bar-3d {
+  position: relative;
+  border-radius: 8px 8px 3px 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    4px 0 0 rgba(38, 5, 16, 0.25),
+    0 8px 18px -8px rgba(59, 8, 24, 0.35);
+}
+
+@keyframes novan-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotateX(18deg) rotateY(-22deg);
+  }
+  50% {
+    transform: translate3d(0, -14px, 18px) rotateX(26deg) rotateY(-12deg);
+  }
+}
+
+@keyframes novan-float-alt {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotateX(-16deg) rotateY(20deg) rotateZ(12deg);
+  }
+  50% {
+    transform: translate3d(0, 12px, 14px) rotateX(-8deg) rotateY(30deg) rotateZ(18deg);
+  }
+}
+
+@keyframes novan-spin-ring-a {
+  0% {
+    transform: rotateX(68deg) rotateY(-14deg) rotateZ(0deg);
+  }
+  100% {
+    transform: rotateX(68deg) rotateY(-14deg) rotateZ(360deg);
+  }
+}
+
+@keyframes novan-spin-ring-b {
+  0% {
+    transform: rotateX(72deg) rotateY(28deg) rotateZ(360deg);
+  }
+  100% {
+    transform: rotateX(72deg) rotateY(28deg) rotateZ(0deg);
+  }
+}
+
+@keyframes novan-sheen {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.animate-novan-float {
+  animation: novan-float 7.5s ease-in-out infinite;
+}
+
+.animate-novan-float-alt {
+  animation: novan-float-alt 9.5s ease-in-out infinite;
+}
+
+.animate-novan-ring-a {
+  animation: novan-spin-ring-a 24s linear infinite;
+}
+
+.animate-novan-ring-b {
+  animation: novan-spin-ring-b 32s linear infinite;
+}
+
+.novan-sheen-hover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(212, 175, 117, 0.24),
+    transparent
+  );
+  transform: translateX(-130%) skewX(-18deg);
+  pointer-events: none;
+}
+
+.novan-sheen-hover:hover::after {
+  animation: novan-sheen 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Unified 3D Maroon & Gold polish for cards, primary buttons & form surfaces across all 33 ERP modules */
+main div.bg-white.border.border-slate-200.rounded-xl,
+main section.bg-white.border.border-slate-200.rounded-xl {
+  border-color: rgba(91, 16, 38, 0.11);
+  box-shadow:
+    0 12px 28px -20px rgba(59, 8, 24, 0.22),
+    0 2px 6px -2px rgba(59, 8, 24, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+main button.bg-\[\#7A0C1B\],
+[role='dialog'] button.bg-\[\#7A0C1B\] {
+  background-image: linear-gradient(135deg, #801C3A 0%, #5B1026 100%);
+  border: 1px solid rgba(212, 175, 117, 0.28);
+  box-shadow:
+    0 8px 18px -8px rgba(91, 16, 38, 0.55),
+    0 2px 0 #380716,
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 160ms ease;
+}
+
+main button.bg-\[\#7A0C1B\]:hover:not(:disabled),
+[role='dialog'] button.bg-\[\#7A0C1B\]:hover:not(:disabled) {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+  box-shadow:
+    0 12px 24px -8px rgba(91, 16, 38, 0.65),
+    0 3px 0 #380716;
+}
+
+main button.bg-\[\#7A0C1B\]:active:not(:disabled),
+[role='dialog'] button.bg-\[\#7A0C1B\]:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow:
+    0 4px 10px -4px rgba(91, 16, 38, 0.45),
+    0 1px 0 #380716;
+}
+
+/* Crisp heading tone across all ERP modules */
+main h1 {
+  color: #3B0818;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-novan-float,
+  .animate-novan-float-alt,
+  .animate-novan-ring-a,
+  .animate-novan-ring-b,
+  .novan-sheen-hover:hover::after {
+    animation: none !important;
+  }
+}
+
+/* Screen hiding for the temporary body-level print portal */
+.novan-print-portal {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  * {
+    transform: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
+    font-family: 'Public Sans', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* Ensure exact branded fill colors print cleanly (e.g. Maroon header bars) */
+  .print-color-exact {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Dedicated Print Preview screen isolation when user clicks Print or presses Ctrl+P */
+  body.novan-preview-open:not(.novan-printing) #novan-preview-screen {
+    background: #ffffff !important;
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  body.novan-preview-open:not(.novan-printing) .novan-preview-canvas {
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  body.novan-preview-open:not(.novan-printing) .novan-preview-zoom-wrap {
+    transform: none !important;
+    margin: 0 !important;
+    margin-bottom: 0 !important;
+    width: 100% !important;
+  }
+
+  /* Flatten paper preview wrapper so @page margins govern the printed sheet */
+  .novan-sheet {
+    width: 100% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 6mm 0 0 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  /* Switch inner wrapper from flex-col to block so Chrome/Edge paginate multi-page tables cleanly */
+  .novan-sheet-inner {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  .novan-sheet[data-paper='thermal80'] {
+    max-width: 76mm !important;
+    margin: 0 auto !important;
+    padding: 2mm !important;
+  }
+
+  /* Strict isolation when printing via printDocument() */
+  body.novan-printing > :not(#novan-print-portal) {
+    display: none !important;
+  }
+
+  body.novan-printing > #novan-print-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: visible !important;
+  }
+
+  .novan-print-portal.novan-print-thermal {
+    max-width: 76mm !important;
+    margin: 0 auto !important;
+  }
+
+  .novan-print-portal.novan-print-cr80 {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 8mm !important;
+  }
+
+  .novan-print-portal h1,
+  .novan-print-portal h2,
+  .novan-print-portal h3,
+  .novan-print-portal h4,
+  .novan-print-portal .print-heading,
+  .novan-sheet h1,
+  .novan-sheet h2,
+  .novan-sheet h3 {
+    color: var(--doc-primary, #812238) !important;
+    font-family: 'Inter', 'Public Sans', 'Noto Sans Bengali', system-ui, sans-serif !important;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* Ensure screen-only controls are never printed */
+  .no-print,
+  nav,
+  aside,
+  header.no-print,
+  button.no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-table-row {
+    display: table-row !important;
+  }
+
+  /* Fallback isolation when user hits Ctrl+P while a printable Modal is open */
+  body.printing-modal:not(.novan-printing) #root {
+    display: none !important;
+  }
+
+  .print-modal-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    z-index: auto !important;
+  }
+
+  .print-modal-panel {
+    max-width: 100% !important;
+    width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .print-modal-body {
+    overflow: visible !important;
+    padding: 0 !important;
+    max-height: none !important;
+  }
+
+  .print-thermal {
+    max-width: 76mm !important;
+    margin: 0 auto !important;
+  }
+
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-hidden,
+  .overflow-auto {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+
+  /* Crisp Deep Maroon & White table presentation across multiple pages */
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto;
+    break-inside: auto;
+    font-size: 10px !important;
+    color: #171717 !important;
+    border: 1px solid var(--doc-border, #c8cdd4) !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tfoot {
+    display: table-row-group !important;
+  }
+
+  thead tr,
+  thead th {
+    background-color: var(--doc-primary, #812238) !important;
+    color: #ffffff !important;
+    border: 1px solid var(--doc-border, #c8cdd4) !important;
+    font-weight: 700 !important;
+    padding: 5px 7px !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  tbody td {
+    color: #171717 !important;
+    border: 1px solid var(--doc-border, #c8cdd4) !important;
+    padding: 4.5px 7px !important;
+    vertical-align: top !important;
+  }
+
+  tbody tr:nth-child(even) td {
+    background-color: #fafbfc !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  tr,
+  td,
+  th {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-avoid-break,
+  .print-totals,
+  .print-signatures {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-page-break {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .cr80-card {
+    width: 85.6mm !important;
+    height: 53.98mm !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  img {
+    max-width: 100% !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

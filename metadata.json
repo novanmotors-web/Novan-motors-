@@ -1,0 +1,6 @@
+{
+  "name": "NOVAN MOTORS ERP",
+  "description": "Enterprise Resource Planning system for NOVAN MOTORS Electric Vehicle & E-Rickshaw manufacturing, assembly, inventory, GST billing, dispatch, and service operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
